@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Échecs.xlsx — Partie contre l'IA</title>
+<style>
+/* ============================================================
+   ÉCHECS — INTERFACE TYPE TABLEUR
+   Palette neutre, lignes fines, police système.
+   ============================================================ */
+:root{
+  --grid:        #d4d7dc;   /* lignes de la grille */
+  --grid-strong: #b7bcc4;   /* bordure extérieure */
+  --header-bg:   #f8f9fa;   /* en-têtes de colonnes/lignes */
+  --header-text: #5f6368;
+  --cell-light:  #ffffff;   /* case "blanche" */
+  --cell-dark:   #f1f3f5;   /* case "noire" (gris très léger) */
+  --select:      #1a73e8;   /* bleu de sélection type Sheets */
+  --select-bg:   #e8f0fe;   /* surlignage dernier coup */
+  --danger:      #d93025;   /* roi en échec */
+  --text:        #202124;
+  --muted:       #80868b;
+  --btn-border:  #dadce0;
+  --app-bg:      #eceef1;
+}
+*{ box-sizing:border-box; margin:0; padding:0; }
+html,body{ height:100%; }
+body{
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  background: var(--app-bg);
+  color: var(--text);
+  font-size: 13px;
+  display:flex; justify-content:center; align-items:flex-start;
+  padding: 14px 8px;
+}
+
+/* ---------- Fenêtre application ---------- */
+.app{
+  background:#fff;
+  border:1px solid var(--grid-strong);
+  border-radius:4px;
+  width:100%; max-width: 980px;
+  display:flex; flex-direction:column;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08);
+  overflow:hidden;
+}
+
+/* ---------- Barre de titre ---------- */
+.titlebar{
+  display:flex; align-items:center; gap:8px;
+  padding:8px 12px;
+  border-bottom:1px solid var(--grid);
+  font-size:13px;
+}
+.titlebar .docicon{
+  width:18px; height:18px; border:1px solid var(--grid-strong);
+  border-radius:2px; background:linear-gradient(#fff 0 0) padding-box;
+  display:grid; place-items:center; font-size:10px; color:var(--header-text);
+}
+.titlebar .docname{ font-weight:600; }
+.titlebar .muted{ color:var(--muted); font-size:12px; }
+
+/* ---------- Barre d'outils ---------- */
+.toolbar{
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px;
+  padding:6px 10px;
+  border-bottom:1px solid var(--grid);
+  background:#fff;
+}
+.toolbar .sep{ width:1px; height:20px; background:var(--grid); margin:0 4px; }
+.toolbar label{ color:var(--header-text); font-size:12px; }
+button, select{
+  font: inherit; font-size:12.5px;
+  color: var(--text);
+  background:#fff;
+  border:1px solid var(--btn-border);
+  border-radius:3px;
+  padding:4px 10px;
+  cursor:pointer;
+}
+button:hover:not(:disabled), select:hover{ background:#f1f3f4; }
+button:active:not(:disabled){ background:#e8eaed; }
+button:disabled{ color:#bdc1c6; cursor:default; }
+button:focus-visible, select:focus-visible{ outline:2px solid var(--select); outline-offset:1px; }
+button.nav{ min-width:32px; padding:4px 6px; }
+
+/* ---------- Barre de formule (référence + fx) ---------- */
+.formulabar{
+  display:flex; align-items:stretch;
+  border-bottom:1px solid var(--grid);
+  font-size:12.5px;
+}
+.namebox{
+  width:64px; padding:5px 8px;
+  border-right:1px solid var(--grid);
+  color:var(--text); font-weight:600; text-align:center;
+}
+.fxlabel{
+  width:32px; display:grid; place-items:center;
+  color:var(--muted); font-style:italic; font-family: Georgia, serif;
+  border-right:1px solid var(--grid);
+}
+.formula{ flex:1; padding:5px 10px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* ---------- Bandeau mode analyse ---------- */
+.analysisbar{
+  display:none;
+  align-items:center; gap:10px;
+  padding:5px 12px;
+  background:#fef7e0;
+  border-bottom:1px solid #f1e3b3;
+  font-size:12.5px; color:#7a5d00;
+}
+.analysisbar.visible{ display:flex; }
+
+/* ---------- Zone principale ---------- */
+.main{
+  display:flex; gap:0;
+  align-items:flex-start;
+}
+.boardwrap{ padding:14px; flex:0 0 auto; }
+
+/* ---------- Échiquier = grille de cellules ---------- */
+.sheet{
+  display:grid;
+  grid-template-columns: 26px repeat(8, 1fr);
+  grid-template-rows:    22px repeat(8, 1fr);
+  width: min(92vw, 520px);
+  border:1px solid var(--grid-strong);
+  user-select:none;
+}
+.hcell{
+  background:var(--header-bg);
+  border-right:1px solid var(--grid);
+  border-bottom:1px solid var(--grid);
+  display:grid; place-items:center;
+  font-size:11px; color:var(--header-text);
+}
+.cell{
+  position:relative;
+  aspect-ratio:1/1;
+  border-right:1px solid var(--grid);
+  border-bottom:1px solid var(--grid);
+  display:grid; place-items:center;
+  font-size: clamp(20px, 5.2vw, 34px);
+  line-height:1;
+  cursor:default;
+  color:var(--text);
+}
+.cell.playable{ cursor:pointer; }
+.cell.light{ background:var(--cell-light); }
+.cell.dark{  background:var(--cell-dark); }
+.cell.lastmove{ background:var(--select-bg); }
+.cell.selected::after{
+  content:""; position:absolute; inset:0;
+  border:2px solid var(--select);
+  pointer-events:none;
+}
+.cell.incheck::after{
+  content:""; position:absolute; inset:0;
+  border:2px solid var(--danger);
+  pointer-events:none;
+}
+/* cible de coup : petit point gris, comme un marqueur discret */
+.cell.target::before{
+  content:""; position:absolute;
+  width:18%; height:18%; border-radius:50%;
+  background:#9aa0a6; opacity:.55;
+}
+.cell.target.capture::before{
+  width:auto; height:auto; inset:6%;
+  background:transparent;
+  border:2px solid #9aa0a6; border-radius:3px; opacity:.7;
+}
+/* ---------- Mode discret : les pièces deviennent des données ---------- */
+body.discret .cell{
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: .02em;
+}
+body.discret .cell.bpiece{ color:#c5221f; }  /* pièces de l'IA = "montants négatifs" */
+body.discret .flying{ font-weight:500; letter-spacing:.02em; }
+button[aria-pressed="true"]{
+  background:#e8f0fe; border-color:var(--select); color:var(--select);
+}
+/* pièce flottante pour l'animation */
+.flying{
+  position:fixed; z-index:50;
+  display:grid; place-items:center;
+  pointer-events:none;
+  transition: transform .18s ease;
+  font-size:inherit; line-height:1; color:var(--text);
+}
+@media (prefers-reduced-motion: reduce){
+  .flying{ transition:none; }
+}
+
+/* ---------- Panneau latéral : historique ---------- */
+.sidepanel{
+  flex:1 1 260px;
+  min-width:230px;
+  padding:14px 14px 14px 0;
+  display:flex; flex-direction:column; gap:10px;
+}
+.paneltitle{
+  font-size:12px; font-weight:600; color:var(--header-text);
+  text-transform:uppercase; letter-spacing:.04em;
+}
+.histwrap{
+  border:1px solid var(--grid-strong);
+  max-height: 380px;
+  overflow-y:auto;
+}
+table.hist{
+  width:100%; border-collapse:collapse; font-size:12.5px;
+  font-variant-numeric: tabular-nums;
+}
+table.hist th{
+  position:sticky; top:0;
+  background:var(--header-bg); color:var(--header-text);
+  font-weight:600; font-size:11px;
+  border-right:1px solid var(--grid); border-bottom:1px solid var(--grid);
+  padding:4px 6px; text-align:left;
+}
+table.hist td{
+  border-right:1px solid var(--grid); border-bottom:1px solid var(--grid);
+  padding:4px 8px;
+}
+table.hist td.num{ color:var(--muted); width:34px; background:var(--header-bg); }
+table.hist td.mv{ cursor:pointer; }
+table.hist td.mv:hover{ background:#f1f3f4; }
+table.hist td.mv.current{ outline:2px solid var(--select); outline-offset:-2px; background:var(--select-bg); }
+table.hist td.empty{ color:#c4c7cc; }
+.captured{
+  font-size: 18px; color:var(--text);
+  border:1px solid var(--grid);
+  padding:6px 8px; min-height:34px;
+  display:flex; flex-wrap:wrap; gap:2px; align-items:center;
+}
+.captured .lbl{ font-size:11px; color:var(--muted); margin-right:6px; }
+
+/* ---------- Onglets de feuille ---------- */
+.sheettabs{
+  display:flex; align-items:flex-end; gap:2px;
+  border-top:1px solid var(--grid);
+  padding:0 10px; height:30px;
+  background:var(--header-bg);
+}
+.tab{
+  background:#fff;
+  border:1px solid var(--grid);
+  border-bottom:none;
+  border-radius:3px 3px 0 0;
+  padding:4px 14px;
+  font-size:12px;
+  margin-bottom:-1px;
+}
+.tab.inactive{ background:transparent; color:var(--muted); border-color:transparent; }
+
+/* ---------- Barre d'état ---------- */
+.statusbar{
+  display:flex; justify-content:space-between; align-items:center;
+  padding:5px 12px;
+  border-top:1px solid var(--grid);
+  background:var(--header-bg);
+  font-size:12px; color:var(--header-text);
+}
+.statusbar .state{ font-weight:600; }
+.statusbar .state.alert{ color:var(--danger); }
+
+/* ---------- Boîte de dialogue promotion ---------- */
+.overlay{
+  position:fixed; inset:0;
+  background:rgba(32,33,36,.35);
+  display:none; place-items:center; z-index:100;
+}
+.overlay.visible{ display:grid; }
+.dialog{
+  background:#fff; border:1px solid var(--grid-strong);
+  border-radius:4px; box-shadow:0 4px 18px rgba(0,0,0,.18);
+  min-width:280px;
+}
+.dialog header{
+  padding:10px 14px; font-weight:600; font-size:13px;
+  border-bottom:1px solid var(--grid);
+}
+.dialog .body{ padding:14px; display:flex; gap:8px; justify-content:center; }
+.dialog .body button{
+  font-size:26px; width:58px; height:58px;
+  display:grid; place-items:center;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 860px){
+  .main{ flex-direction:column; }
+  .boardwrap{ padding:12px; align-self:center; }
+  .sidepanel{ padding:0 12px 12px; width:100%; }
+  .histwrap{ max-height:220px; }
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- Barre de titre -->
+  <div class="titlebar">
+    <span class="docicon">▦</span>
+    <span class="docname" id="docName">Échecs.xlsx</span>
+    <span class="muted" id="docMuted">— Vous jouez les Blancs · sauvegarde automatique</span>
+  </div>
+
+  <!-- Barre d'outils -->
+  <div class="toolbar">
+    <label for="level">Niveau de l'IA&nbsp;:</label>
+    <select id="level">
+      <option value="facile">Facile</option>
+      <option value="moyen" selected>Moyen</option>
+      <option value="difficile">Difficile</option>
+    </select>
+    <span class="sep"></span>
+    <button id="btnNew">Nouvelle partie</button>
+    <button id="btnUndo">Annuler le coup</button>
+    <span class="sep"></span>
+    <button id="btnDiscret" aria-pressed="false" title="Camoufler l'échiquier en feuille de calcul">Mode discret</button>
+    <span class="sep"></span>
+    <label>Analyse&nbsp;:</label>
+    <button class="nav" id="navFirst" title="Début de partie">⏮</button>
+    <button class="nav" id="navPrev"  title="Coup précédent">◀</button>
+    <button class="nav" id="navNext"  title="Coup suivant">▶</button>
+    <button class="nav" id="navLast"  title="Position actuelle">⏭</button>
+  </div>
+
+  <!-- Barre de formule -->
+  <div class="formulabar">
+    <div class="namebox" id="nameBox">—</div>
+    <div class="fxlabel">fx</div>
+    <div class="formula" id="formula">Sélectionnez une pièce blanche pour commencer.</div>
+  </div>
+
+  <!-- Bandeau mode analyse -->
+  <div class="analysisbar" id="analysisBar">
+    <span id="analysisText">Mode analyse</span>
+    <button id="btnResume">Revenir à la position actuelle</button>
+  </div>
+
+  <!-- Zone principale -->
+  <div class="main">
+    <div class="boardwrap">
+      <div class="sheet" id="sheet"></div>
+    </div>
+
+    <div class="sidepanel">
+      <div class="paneltitle" id="histTitle">Historique des coups</div>
+      <div class="histwrap">
+        <table class="hist">
+          <thead>
+            <tr><th>N°</th><th id="thWhite">Blancs</th><th id="thBlack">Noirs</th></tr>
+          </thead>
+          <tbody id="histBody"></tbody>
+        </table>
+      </div>
+      <div class="paneltitle" id="capTitle">Pièces capturées</div>
+      <div class="captured" id="capWhite"><span class="lbl" id="capWhiteLbl">Par les Blancs</span></div>
+      <div class="captured" id="capBlack"><span class="lbl" id="capBlackLbl">Par les Noirs</span></div>
+    </div>
+  </div>
+
+  <!-- Onglets -->
+  <div class="sheettabs">
+    <div class="tab" id="tab1">Partie 1</div>
+    <div class="tab inactive">+</div>
+  </div>
+
+  <!-- Barre d'état -->
+  <div class="statusbar">
+    <span class="state" id="status">Prêt</span>
+    <span id="moveInfo">Coup 1 — trait aux Blancs</span>
+  </div>
+</div>
+
+<!-- Dialogue de promotion -->
+<div class="overlay" id="promoOverlay">
+  <div class="dialog" role="dialog" aria-label="Promotion du pion">
+    <header id="promoTitle">Promotion — choisissez une pièce</header>
+    <div class="body" id="promoChoices"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   MOTEUR D'ÉCHECS COMPLET (sans dépendance)
+   - Plateau : tableau de 64 cases, index = rangée*8 + colonne
+     rangée 0 = 8e rangée (haut), les Blancs montent (r décroît)
+   - Pièce : chaîne de 2 caractères, ex. "wP", "bK"
+   - État  : { board, turn, castling, ep, halfmove, fullmove }
+   ============================================================ */
+
+const FILES = "abcdefgh";
+const GLYPHS = { wK:"♔", wQ:"♕", wR:"♖", wB:"♗", wN:"♘", wP:"♙",
+                 bK:"♚", bQ:"♛", bR:"♜", bB:"♝", bN:"♞", bP:"♟" };
+const PIECE_FR = { K:"Roi", Q:"Dame", R:"Tour", B:"Fou", N:"Cavalier", P:"Pion" };
+
+/* Mode discret : chaque pièce est affichée comme un code comptable.
+   Modifiable librement — autre idée : des montants ("100.00", "320.00"…). */
+const LABELS = { K:"TOTAL", Q:"SOLDE", R:"TVA", B:"REF", N:"BL", P:"FAC" };
+let disguise = false;
+const pieceText = p => disguise ? LABELS[p[1]] : GLYPHS[p];
+const pieceName = t => disguise ? LABELS[t] : PIECE_FR[t];
+const MATE = 100000;
+
+/* ---------- Position initiale ---------- */
+function initialState(){
+  const board = new Array(64).fill(null);
+  const back = ["R","N","B","Q","K","B","N","R"];
+  for (let c = 0; c < 8; c++){
+    board[0*8+c] = "b"+back[c];   // pièces noires
+    board[1*8+c] = "bP";
+    board[6*8+c] = "wP";
+    board[7*8+c] = "w"+back[c];   // pièces blanches
+  }
+  return {
+    board, turn:"w",
+    castling:{ wK:true, wQ:true, bK:true, bQ:true },
+    ep:null,            // case de prise en passant {r,c} ou null
+    halfmove:0,         // compteur règle des 50 coups
+    fullmove:1
+  };
+}
+
+const inside = (r,c) => r>=0 && r<8 && c>=0 && c<8;
+const sqName = (r,c) => FILES[c] + (8-r);
+
+/* ---------- Une case est-elle attaquée par 'by' ? ---------- */
+function attacked(board, r, c, by){
+  // Pions : un pion blanc attaque vers le haut, il se trouve donc en dessous
+  const pr = by === "w" ? r+1 : r-1;
+  for (const dc of [-1,1]){
+    if (inside(pr, c+dc) && board[pr*8+c+dc] === by+"P") return true;
+  }
+  // Cavaliers
+  const KN = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+  for (const [dr,dc] of KN){
+    if (inside(r+dr,c+dc) && board[(r+dr)*8+c+dc] === by+"N") return true;
+  }
+  // Roi adverse (adjacence)
+  for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++){
+    if ((dr||dc) && inside(r+dr,c+dc) && board[(r+dr)*8+c+dc] === by+"K") return true;
+  }
+  // Lignes/colonnes : tours et dames
+  for (const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    let nr=r+dr, nc=c+dc;
+    while (inside(nr,nc)){
+      const p = board[nr*8+nc];
+      if (p){
+        if (p[0]===by && (p[1]==="R" || p[1]==="Q")) return true;
+        break;
+      }
+      nr+=dr; nc+=dc;
+    }
+  }
+  // Diagonales : fous et dames
+  for (const [dr,dc] of [[1,1],[1,-1],[-1,1],[-1,-1]]){
+    let nr=r+dr, nc=c+dc;
+    while (inside(nr,nc)){
+      const p = board[nr*8+nc];
+      if (p){
+        if (p[0]===by && (p[1]==="B" || p[1]==="Q")) return true;
+        break;
+      }
+      nr+=dr; nc+=dc;
+    }
+  }
+  return false;
+}
+
+function findKing(board, color){
+  const i = board.indexOf(color+"K");
+  return { r: Math.floor(i/8), c: i%8 };
+}
+function inCheck(st, color){
+  const k = findKing(st.board, color);
+  return attacked(st.board, k.r, k.c, color==="w"?"b":"w");
+}
+
+/* ---------- Génération des coups pseudo-légaux ---------- */
+function genPseudo(st, capturesOnly = false){
+  const { board, turn:color } = st;
+  const opp = color==="w" ? "b" : "w";
+  const moves = [];
+  const push = (fr,fc,tr,tc,flag=null,promo=null) => {
+    moves.push({ from:{r:fr,c:fc}, to:{r:tr,c:tc},
+                 capture: !!board[tr*8+tc] || flag==="ep", flag, promo });
+  };
+  // Ajoute un coup de pion en gérant la promotion (4 choix)
+  const pushPawn = (fr,fc,tr,tc,flag=null) => {
+    const promoR = color==="w" ? 0 : 7;
+    if (tr === promoR){
+      for (const p of ["Q","R","B","N"]) push(fr,fc,tr,tc,flag,p);
+    } else push(fr,fc,tr,tc,flag);
+  };
+
+  for (let r=0; r<8; r++) for (let c=0; c<8; c++){
+    const piece = board[r*8+c];
+    if (!piece || piece[0] !== color) continue;
+    const t = piece[1];
+
+    if (t === "P"){
+      const dir = color==="w" ? -1 : 1;
+      const startR = color==="w" ? 6 : 1;
+      // Avancées (ignorées en mode "captures seulement", sauf promotion)
+      if (!board[(r+dir)*8+c]){
+        if (!capturesOnly || (r+dir === (color==="w"?0:7))) pushPawn(r,c,r+dir,c);
+        if (!capturesOnly && r===startR && !board[(r+2*dir)*8+c]) push(r,c,r+2*dir,c,"double");
+      }
+      // Prises diagonales + prise en passant
+      for (const dc of [-1,1]){
+        const nr=r+dir, nc=c+dc;
+        if (!inside(nr,nc)) continue;
+        const tp = board[nr*8+nc];
+        if (tp && tp[0]===opp) pushPawn(r,c,nr,nc);
+        else if (st.ep && st.ep.r===nr && st.ep.c===nc) push(r,c,nr,nc,"ep");
+      }
+    }
+    else if (t === "N"){
+      for (const [dr,dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]){
+        const nr=r+dr, nc=c+dc;
+        if (!inside(nr,nc)) continue;
+        const tp = board[nr*8+nc];
+        if (!tp){ if(!capturesOnly) push(r,c,nr,nc); }
+        else if (tp[0]===opp) push(r,c,nr,nc);
+      }
+    }
+    else if (t === "K"){
+      for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++){
+        if (!dr && !dc) continue;
+        const nr=r+dr, nc=c+dc;
+        if (!inside(nr,nc)) continue;
+        const tp = board[nr*8+nc];
+        if (!tp){ if(!capturesOnly) push(r,c,nr,nc); }
+        else if (tp[0]===opp) push(r,c,nr,nc);
+      }
+      // Roque : droits intacts, cases libres, roi jamais en prise sur le trajet
+      if (!capturesOnly){
+        const home = color==="w" ? 7 : 0;
+        if (r===home && c===4){
+          const noAtk = (cc)=>!attacked(board, home, cc, opp);
+          if (st.castling[color+"K"]
+              && !board[home*8+5] && !board[home*8+6]
+              && noAtk(4) && noAtk(5) && noAtk(6))
+            push(r,c,home,6,"castleK");
+          if (st.castling[color+"Q"]
+              && !board[home*8+3] && !board[home*8+2] && !board[home*8+1]
+              && noAtk(4) && noAtk(3) && noAtk(2))
+            push(r,c,home,2,"castleQ");
+        }
+      }
+    }
+    else {
+      // Pièces glissantes : fou, tour, dame
+      const dirs = t==="R" ? [[1,0],[-1,0],[0,1],[0,-1]]
+                 : t==="B" ? [[1,1],[1,-1],[-1,1],[-1,-1]]
+                 : [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+      for (const [dr,dc] of dirs){
+        let nr=r+dr, nc=c+dc;
+        while (inside(nr,nc)){
+          const tp = board[nr*8+nc];
+          if (!tp){ if(!capturesOnly) push(r,c,nr,nc); }
+          else { if (tp[0]===opp) push(r,c,nr,nc); break; }
+          nr+=dr; nc+=dc;
+        }
+      }
+    }
+  }
+  return moves;
+}
+
+/* ---------- Application d'un coup (retourne un nouvel état) ---------- */
+function makeMove(st, m){
+  const b = st.board.slice();
+  const piece = b[m.from.r*8 + m.from.c];
+  const color = piece[0];
+  const captured = b[m.to.r*8 + m.to.c];
+
+  const ns = {
+    board: b,
+    turn: color==="w" ? "b" : "w",
+    castling: { ...st.castling },
+    ep: null,
+    halfmove: (piece[1]==="P" || captured || m.flag==="ep") ? 0 : st.halfmove+1,
+    fullmove: st.fullmove + (color==="b" ? 1 : 0)
+  };
+
+  b[m.from.r*8 + m.from.c] = null;
+  b[m.to.r*8 + m.to.c] = m.promo ? color + m.promo : piece;
+
+  if (m.flag === "ep")     b[m.from.r*8 + m.to.c] = null;                 // pion capturé en passant
+  if (m.flag === "double") ns.ep = { r:(m.from.r+m.to.r)/2, c:m.from.c }; // case de passage
+  if (m.flag === "castleK"){ b[m.from.r*8+5] = b[m.from.r*8+7]; b[m.from.r*8+7] = null; }
+  if (m.flag === "castleQ"){ b[m.from.r*8+3] = b[m.from.r*8+0]; b[m.from.r*8+0] = null; }
+
+  // Mise à jour des droits de roque
+  if (piece[1] === "K"){ ns.castling[color+"K"] = false; ns.castling[color+"Q"] = false; }
+  const cornerRight = (r,c) =>
+    r===7&&c===7 ? "wK" : r===7&&c===0 ? "wQ" :
+    r===0&&c===7 ? "bK" : r===0&&c===0 ? "bQ" : null;
+  let cr = cornerRight(m.from.r, m.from.c); if (cr) ns.castling[cr] = false;
+  cr = cornerRight(m.to.r, m.to.c);         if (cr) ns.castling[cr] = false;
+
+  return ns;
+}
+
+/* ---------- Coups légaux (le roi ne doit pas rester en échec) ---------- */
+function legalMoves(st){
+  return genPseudo(st).filter(m => !inCheck(makeMove(st, m), st.turn));
+}
+
+/* ---------- Matériel insuffisant pour mater ---------- */
+function insufficientMaterial(board){
+  const rest = board.filter(p => p && p[1] !== "K");
+  if (rest.length === 0) return true;                              // R contre R
+  if (rest.length === 1 && (rest[0][1]==="B" || rest[0][1]==="N")) return true;
+  return false;
+}
+
+/* ============================================================
+   ÉVALUATION + RECHERCHE (negamax alpha-bêta + quiescence)
+   ============================================================ */
+const VAL = { P:100, N:320, B:330, R:500, Q:900, K:0 };
+
+// Tables de position (point de vue des Blancs, index 0 = a8)
+const PST = {
+P:[ 0,0,0,0,0,0,0,0, 50,50,50,50,50,50,50,50, 10,10,20,30,30,20,10,10,
+    5,5,10,25,25,10,5,5, 0,0,0,20,20,0,0,0, 5,-5,-10,0,0,-10,-5,5,
+    5,10,10,-20,-20,10,10,5, 0,0,0,0,0,0,0,0 ],
+N:[ -50,-40,-30,-30,-30,-30,-40,-50, -40,-20,0,0,0,0,-20,-40,
+    -30,0,10,15,15,10,0,-30, -30,5,15,20,20,15,5,-30,
+    -30,0,15,20,20,15,0,-30, -30,5,10,15,15,10,5,-30,
+    -40,-20,0,5,5,0,-20,-40, -50,-40,-30,-30,-30,-30,-40,-50 ],
+B:[ -20,-10,-10,-10,-10,-10,-10,-20, -10,0,0,0,0,0,0,-10,
+    -10,0,5,10,10,5,0,-10, -10,5,5,10,10,5,5,-10,
+    -10,0,10,10,10,10,0,-10, -10,10,10,10,10,10,10,-10,
+    -10,5,0,0,0,0,5,-10, -20,-10,-10,-10,-10,-10,-10,-20 ],
+R:[ 0,0,0,0,0,0,0,0, 5,10,10,10,10,10,10,5, -5,0,0,0,0,0,0,-5,
+    -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5,
+    -5,0,0,0,0,0,0,-5, 0,0,0,5,5,0,0,0 ],
+Q:[ -20,-10,-10,-5,-5,-10,-10,-20, -10,0,0,0,0,0,0,-10,
+    -10,0,5,5,5,5,0,-10, -5,0,5,5,5,5,0,-5,
+    0,0,5,5,5,5,0,-5, -10,5,5,5,5,5,0,-10,
+    -10,0,5,0,0,0,0,-10, -20,-10,-10,-5,-5,-10,-10,-20 ],
+K:[ -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30,
+    -20,-30,-30,-40,-40,-30,-30,-20, -10,-20,-20,-20,-20,-20,-20,-10,
+    20,20,0,0,0,0,20,20, 20,30,10,0,0,10,30,20 ]
+};
+
+// Score du point de vue des Blancs (positif = avantage blanc)
+function evaluate(st){
+  let score = 0;
+  for (let i = 0; i < 64; i++){
+    const p = st.board[i];
+    if (!p) continue;
+    const t = p[1];
+    if (p[0] === "w") score += VAL[t] + PST[t][i];
+    else {
+      // Miroir vertical pour les Noirs
+      const r = Math.floor(i/8), c = i%8;
+      score -= VAL[t] + PST[t][(7-r)*8 + c];
+    }
+  }
+  return score;
+}
+
+// Tri des coups : captures les plus rentables d'abord (MVV-LVA simplifié)
+function orderMoves(st, moves){
+  const score = m => {
+    let s = 0;
+    const victim = st.board[m.to.r*8 + m.to.c];
+    if (victim) s += 10*VAL[victim[1]] - VAL[st.board[m.from.r*8+m.from.c][1]];
+    if (m.flag === "ep") s += 10*VAL.P;
+    if (m.promo) s += VAL[m.promo];
+    return s;
+  };
+  moves.sort((a,b) => score(b) - score(a));
+}
+
+// Recherche de quiescence : on ne s'arrête pas au milieu d'un échange
+function quiesce(st, alpha, beta, qdepth){
+  const persp = st.turn === "w" ? 1 : -1;
+  const stand = persp * evaluate(st);
+  if (stand >= beta) return stand;
+  if (stand > alpha) alpha = stand;
+  if (qdepth === 0) return alpha;
+
+  const caps = genPseudo(st, true).filter(m => !inCheck(makeMove(st, m), st.turn));
+  orderMoves(st, caps);
+  for (const m of caps){
+    const s = -quiesce(makeMove(st, m), -beta, -alpha, qdepth-1);
+    if (s >= beta) return s;
+    if (s > alpha) alpha = s;
+  }
+  return alpha;
+}
+
+function negamax(st, depth, alpha, beta, ply){
+  const moves = legalMoves(st);
+  if (moves.length === 0) return inCheck(st, st.turn) ? -(MATE - ply) : 0;  // mat ou pat
+  if (st.halfmove >= 100) return 0;                                          // 50 coups
+  if (depth === 0) return quiesce(st, alpha, beta, 4);
+
+  orderMoves(st, moves);
+  let best = -Infinity;
+  for (const m of moves){
+    const s = -negamax(makeMove(st, m), depth-1, -beta, -alpha, ply+1);
+    if (s > best) best = s;
+    if (best > alpha) alpha = best;
+    if (alpha >= beta) break;   // coupure alpha-bêta
+  }
+  return best;
+}
+
+/* ---------- Choix du coup de l'IA selon le niveau ---------- */
+function bestMove(st, level){
+  const moves = legalMoves(st);
+  if (moves.length === 0) return null;
+
+  const depth = level === "facile" ? 1 : level === "moyen" ? 2 : 3;
+  const noise = level === "facile" ? 180 : 0;   // bruit aléatoire => coups imparfaits
+
+  orderMoves(st, moves);
+  let best = null, bestScore = -Infinity;
+  let alpha = -Infinity;
+  for (const m of moves){
+    let s = -negamax(makeMove(st, m), depth-1, -Infinity, -alpha, 1);
+    if (noise) s += (Math.random()*2 - 1) * noise;
+    if (s > bestScore){ bestScore = s; best = m; }
+    if (s > alpha) alpha = s;
+  }
+  return best;
+}
+
+/* ============================================================
+   NOTATION ALGÉBRIQUE (SAN)
+   ============================================================ */
+function toSAN(stBefore, m, stAfter){
+  let san;
+  if (m.flag === "castleK") san = "O-O";
+  else if (m.flag === "castleQ") san = "O-O-O";
+  else {
+    const piece = stBefore.board[m.from.r*8 + m.from.c];
+    const t = piece[1];
+    const dest = sqName(m.to.r, m.to.c);
+    if (t === "P"){
+      san = (m.capture ? FILES[m.from.c] + "x" : "") + dest;
+      if (m.promo) san += "=" + m.promo;
+    } else {
+      // Levée d'ambiguïté si une autre pièce identique atteint la même case
+      const others = legalMoves(stBefore).filter(x =>
+        stBefore.board[x.from.r*8+x.from.c] === piece &&
+        x.to.r===m.to.r && x.to.c===m.to.c &&
+        (x.from.r!==m.from.r || x.from.c!==m.from.c));
+      let dis = "";
+      if (others.length){
+        dis = others.some(x => x.from.c === m.from.c)
+            ? String(8 - m.from.r)   // même colonne -> on précise la rangée
+            : FILES[m.from.c];       // sinon la colonne suffit
+      }
+      san = t + dis + (m.capture ? "x" : "") + dest;
+    }
+  }
+  // Suffixe échec / mat
+  if (legalMoves(stAfter).length === 0 && inCheck(stAfter, stAfter.turn)) san += "#";
+  else if (inCheck(stAfter, stAfter.turn)) san += "+";
+  return san;
+}
+
+/* ============================================================
+   INTERFACE
+   ============================================================ */
+const sheet      = document.getElementById("sheet");
+const nameBox    = document.getElementById("nameBox");
+const formula    = document.getElementById("formula");
+const statusEl   = document.getElementById("status");
+const moveInfo   = document.getElementById("moveInfo");
+const histBody   = document.getElementById("histBody");
+const analysisBar  = document.getElementById("analysisBar");
+const analysisText = document.getElementById("analysisText");
+const capWhiteEl = document.getElementById("capWhite");
+const capBlackEl = document.getElementById("capBlack");
+const promoOverlay = document.getElementById("promoOverlay");
+const promoChoices = document.getElementById("promoChoices");
+
+// États successifs : states[k] = position après k demi-coups
+let states = [ initialState() ];
+let plies  = [];          // [{ san, move }]
+let viewIndex = 0;        // position affichée (== plies.length quand on est "en direct")
+let selected = null;      // case sélectionnée {r,c}
+let targets = [];         // coups légaux de la pièce sélectionnée
+let gameOver = false;
+let aiThinking = false;
+let animating = false;
+let pendingPromo = null;  // coups de promotion en attente d'un choix
+
+const live = () => viewIndex === plies.length;
+const viewState = () => states[viewIndex];
+const HUMAN = "w";
+
+/* ---------- Construction de la grille (une seule fois) ---------- */
+const cells = [];   // cells[r][c] -> élément DOM
+(function buildSheet(){
+  sheet.appendChild(hcell(""));                          // coin
+  for (let c = 0; c < 8; c++) sheet.appendChild(hcell(FILES[c].toUpperCase()));
+  for (let r = 0; r < 8; r++){
+    sheet.appendChild(hcell(String(8 - r)));             // numéro de rangée
+    cells[r] = [];
+    for (let c = 0; c < 8; c++){
+      const d = document.createElement("div");
+      d.className = "cell " + ((r + c) % 2 === 0 ? "light" : "dark");
+      d.dataset.r = r; d.dataset.c = c;
+      d.addEventListener("click", () => onCellClick(r, c));
+      sheet.appendChild(d);
+      cells[r][c] = d;
+    }
+  }
+  function hcell(txt){
+    const d = document.createElement("div");
+    d.className = "hcell"; d.textContent = txt;
+    return d;
+  }
+})();
+
+/* ---------- Rendu ---------- */
+function render(){
+  const st = viewState();
+  const lastMove = viewIndex > 0 ? plies[viewIndex-1].move : null;
+  const checkColor = inCheck(st, st.turn) ? st.turn : null;
+  const king = checkColor ? findKing(st.board, checkColor) : null;
+
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++){
+    const d = cells[r][c];
+    const p = st.board[r*8+c];
+    d.textContent = p ? pieceText(p) : "";
+    d.classList.toggle("bpiece", !!p && p[0] === "b");
+    d.classList.toggle("lastmove", !!lastMove &&
+      ((lastMove.from.r===r && lastMove.from.c===c) || (lastMove.to.r===r && lastMove.to.c===c)));
+    d.classList.toggle("selected", !!selected && selected.r===r && selected.c===c);
+    const tgt = targets.find(m => m.to.r===r && m.to.c===c);
+    d.classList.toggle("target", !!tgt);
+    d.classList.toggle("capture", !!tgt && tgt.capture);
+    d.classList.toggle("incheck", !!king && king.r===r && king.c===c);
+    d.classList.toggle("playable",
+      live() && !gameOver && !aiThinking && st.turn===HUMAN &&
+      (!!tgt || (!!p && p[0]===HUMAN)));
+  }
+
+  renderHistory();
+  renderCaptured(st.board);
+  analysisBar.classList.toggle("visible", !live());
+  if (!live()) analysisText.textContent =
+    "Mode analyse — position après le demi-coup " + viewIndex + " / " + plies.length;
+
+  moveInfo.textContent = disguise
+    ? "Ligne " + st.fullmove + " — saisie : " + (st.turn==="w" ? "Débit" : "Crédit")
+    : "Coup " + st.fullmove + " — trait aux " + (st.turn==="w" ? "Blancs" : "Noirs");
+  document.getElementById("navFirst").disabled = viewIndex === 0;
+  document.getElementById("navPrev").disabled  = viewIndex === 0;
+  document.getElementById("navNext").disabled  = live();
+  document.getElementById("navLast").disabled  = live();
+  document.getElementById("btnUndo").disabled  = plies.length === 0 || aiThinking || !live();
+}
+
+function renderHistory(){
+  histBody.innerHTML = "";
+  const rows = Math.ceil(plies.length / 2);
+  for (let i = 0; i < rows; i++){
+    const tr = document.createElement("tr");
+    const num = document.createElement("td");
+    num.className = "num"; num.textContent = i + 1;
+    tr.appendChild(num);
+    for (const k of [2*i, 2*i + 1]){
+      const td = document.createElement("td");
+      if (k < plies.length){
+        td.className = "mv";
+        td.textContent = plies[k].san;
+        if (viewIndex === k + 1) td.classList.add("current");
+        td.addEventListener("click", () => { jumpTo(k + 1); });
+      } else { td.className = "empty"; td.textContent = "—"; }
+      tr.appendChild(td);
+    }
+    histBody.appendChild(tr);
+  }
+  const cur = histBody.querySelector(".current");
+  if (cur) cur.scrollIntoView({ block:"nearest" });
+}
+
+function renderCaptured(board){
+  // Différence entre l'effectif initial et l'effectif actuel
+  const start = { P:8, N:2, B:2, R:2, Q:1 };
+  for (const [el, color] of [[capWhiteEl,"b"],[capBlackEl,"w"]]){
+    // capWhite = pièces noires prises par les Blancs, et inversement
+    const count = { P:0, N:0, B:0, R:0, Q:0 };
+    for (const p of board) if (p && p[0]===color && p[1]!=="K") count[p[1]]++;
+    el.querySelectorAll("span:not(.lbl)").forEach(s => s.remove());
+    for (const t of ["Q","R","B","N","P"]){
+      for (let i = 0; i < start[t] - count[t]; i++){
+        const s = document.createElement("span");
+        s.textContent = pieceText(color + t);
+        if (disguise){ s.style.fontSize = "11.5px"; if (color === "b") s.style.color = "#c5221f"; }
+        el.appendChild(s);
+      }
+    }
+  }
+}
+
+/* ---------- Interaction ---------- */
+function onCellClick(r, c){
+  if (!live() || gameOver || aiThinking || animating) return;
+  const st = viewState();
+  if (st.turn !== HUMAN) return;
+
+  nameBox.textContent = sqName(r, c).toUpperCase();
+
+  // Clic sur une case cible -> on joue
+  const candidates = targets.filter(m => m.to.r===r && m.to.c===c);
+  if (selected && candidates.length){
+    if (candidates[0].promo){ openPromoDialog(candidates); return; }
+    playHumanMove(candidates[0]);
+    return;
+  }
+  // Clic sur une de ses pièces -> sélection
+  const p = st.board[r*8+c];
+  if (p && p[0] === HUMAN){
+    selected = { r, c };
+    targets = legalMoves(st).filter(m => m.from.r===r && m.from.c===c);
+    formula.textContent = "Sélection : " + pieceName(p[1]) + " en " + sqName(r,c)
+      + " — " + targets.length + " coup" + (targets.length>1?"s":"") + " possible" + (targets.length>1?"s":"");
+  } else {
+    selected = null; targets = [];
+  }
+  render();
+}
+
+function playHumanMove(m){
+  selected = null; targets = [];
+  applyMove(m, () => {
+    if (!gameOver) scheduleAI();
+  });
+}
+
+/* ---------- Application d'un coup avec animation + historique ---------- */
+function applyMove(m, done){
+  const before = viewState();
+  const after  = makeMove(before, m);
+  const san    = toSAN(before, m, after);
+
+  animatePiece(m, before, () => {
+    states.push(after);
+    plies.push({ san, move: m });
+    viewIndex = plies.length;
+    formula.textContent = (before.turn==="w" ? before.fullmove + ". " : before.fullmove + "… ")
+      + san + "  (" + describeMove(before, m) + ")";
+    checkGameEnd();
+    render();
+    if (done) done();
+  });
+}
+
+function describeMove(st, m){
+  if (m.flag === "castleK") return "petit roque";
+  if (m.flag === "castleQ") return "grand roque";
+  const p = st.board[m.from.r*8 + m.from.c];
+  let txt = pieceName(p[1]) + " " + sqName(m.from.r,m.from.c) + " → " + sqName(m.to.r,m.to.c);
+  if (m.flag === "ep") txt += ", prise en passant";
+  if (m.promo) txt += ", promotion en " + pieceName(m.promo);
+  return txt;
+}
+
+/* ---------- Animation : la pièce glisse d'une cellule à l'autre ---------- */
+function animatePiece(m, st, done){
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fromEl = cells[m.from.r][m.from.c];
+  const toEl   = cells[m.to.r][m.to.c];
+  const glyph  = fromEl.textContent;
+  if (reduced || !glyph){ done(); return; }
+
+  const a = fromEl.getBoundingClientRect();
+  const b = toEl.getBoundingClientRect();
+  const fly = document.createElement("div");
+  fly.className = "flying";
+  fly.textContent = glyph;
+  fly.style.left = a.left + "px";
+  fly.style.top = a.top + "px";
+  fly.style.width = a.width + "px";
+  fly.style.height = a.height + "px";
+  fly.style.fontSize = getComputedStyle(fromEl).fontSize;
+  fly.style.color = getComputedStyle(fromEl).color;
+  document.body.appendChild(fly);
+  fromEl.textContent = "";
+
+  animating = true;
+  requestAnimationFrame(() => {
+    fly.style.transform = "translate(" + (b.left - a.left) + "px," + (b.top - a.top) + "px)";
+  });
+  setTimeout(() => {
+    fly.remove();
+    animating = false;
+    done();
+  }, 200);
+}
+
+/* ---------- Fin de partie ---------- */
+function checkGameEnd(){
+  const st = states[states.length - 1];
+  const moves = legalMoves(st);
+  statusEl.classList.remove("alert");
+
+  if (moves.length === 0){
+    gameOver = true;
+    if (inCheck(st, st.turn)){
+      const winner = st.turn === "w" ? "Noirs" : "Blancs";
+      setStatus("Échec et mat — victoire des " + winner + ".", true);
+    } else setStatus("Pat — partie nulle.", false);
+    return;
+  }
+  if (st.halfmove >= 100){ gameOver = true; setStatus("Nulle — règle des 50 coups.", false); return; }
+  if (insufficientMaterial(st.board)){ gameOver = true; setStatus("Nulle — matériel insuffisant.", false); return; }
+
+  if (inCheck(st, st.turn)) setStatus("Échec !", true);
+  else setStatus(st.turn === HUMAN ? "À vous de jouer." : "Prêt");
+}
+
+/* En mode discret, les messages d'état parlent comptabilité, pas échecs */
+let lastStatus = { txt:"Prêt", alert:false };
+function translateStatus(txt){
+  if (!disguise) return txt;
+  const map = {
+    "Prêt": "Prêt",
+    "À vous de jouer.": "Saisie en attente.",
+    "L'IA réfléchit…": "Recalcul des cellules…",
+    "Échec !": "Écart détecté — contrôle requis",
+    "Pat — partie nulle.": "Clôture : solde nul.",
+    "Nulle — règle des 50 coups.": "Clôture : solde nul (réf. 50).",
+    "Nulle — matériel insuffisant.": "Clôture : solde nul.",
+    "Coup annulé.": "Dernière écriture annulée."
+  };
+  if (map[txt]) return map[txt];
+  if (txt.startsWith("Échec et mat"))
+    return "Clôture validée — solde final : " + (txt.includes("Blancs") ? "Débit." : "Crédit.");
+  return txt;
+}
+function setStatus(txt, alert){
+  lastStatus = { txt, alert: !!alert };
+  statusEl.textContent = translateStatus(txt);
+  statusEl.classList.toggle("alert", !!alert);
+}
+
+/* ---------- Tour de l'IA ---------- */
+function scheduleAI(){
+  if (gameOver) return;
+  aiThinking = true;
+  setStatus("L'IA réfléchit…");
+  render();
+  // setTimeout pour laisser l'interface se rafraîchir avant le calcul
+  setTimeout(() => {
+    const level = document.getElementById("level").value;
+    const m = bestMove(states[states.length - 1], level);
+    aiThinking = false;
+    if (m) applyMove(m, null);
+    else { checkGameEnd(); render(); }
+  }, 80);
+}
+
+/* ---------- Dialogue de promotion ---------- */
+function openPromoDialog(candidates){
+  pendingPromo = candidates;
+  promoChoices.innerHTML = "";
+  for (const t of ["Q","R","B","N"]){
+    const btn = document.createElement("button");
+    btn.textContent = pieceText("w" + t);
+    if (disguise) btn.style.fontSize = "12px";
+    btn.title = pieceName(t);
+    btn.addEventListener("click", () => {
+      promoOverlay.classList.remove("visible");
+      const move = pendingPromo.find(m => m.promo === t);
+      pendingPromo = null;
+      playHumanMove(move);
+    });
+    promoChoices.appendChild(btn);
+  }
+  promoOverlay.classList.add("visible");
+}
+
+/* ---------- Navigation / analyse ---------- */
+function jumpTo(k){
+  if (aiThinking || animating) return;
+  viewIndex = Math.max(0, Math.min(plies.length, k));
+  selected = null; targets = [];
+  if (live()){
+    formula.textContent = plies.length
+      ? "Position actuelle — dernier coup : " + plies[plies.length-1].san
+      : defaultFormulaText();
+  } else {
+    formula.textContent = "Analyse : " + (viewIndex ? plies[viewIndex-1].san : "position de départ");
+  }
+  render();
+}
+document.getElementById("navFirst").addEventListener("click", () => jumpTo(0));
+document.getElementById("navPrev").addEventListener("click",  () => jumpTo(viewIndex - 1));
+document.getElementById("navNext").addEventListener("click",  () => jumpTo(viewIndex + 1));
+document.getElementById("navLast").addEventListener("click",  () => jumpTo(plies.length));
+document.getElementById("btnResume").addEventListener("click",() => jumpTo(plies.length));
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft")  jumpTo(viewIndex - 1);
+  if (e.key === "ArrowRight") jumpTo(viewIndex + 1);
+});
+
+/* ---------- Annuler / nouvelle partie ---------- */
+document.getElementById("btnUndo").addEventListener("click", () => {
+  if (!plies.length || aiThinking || !live()) return;
+  // On retire le dernier demi-coup ; si ce n'est pas au tour du joueur, encore un
+  states.pop(); plies.pop();
+  if (plies.length && states[states.length-1].turn !== HUMAN){ states.pop(); plies.pop(); }
+  viewIndex = plies.length;
+  gameOver = false; selected = null; targets = [];
+  setStatus("Coup annulé.");
+  formula.textContent = plies.length ? "Dernier coup : " + plies[plies.length-1].san
+                                     : defaultFormulaText();
+  render();
+});
+
+document.getElementById("btnNew").addEventListener("click", () => {
+  if (aiThinking) return;
+  states = [ initialState() ];
+  plies = []; viewIndex = 0;
+  selected = null; targets = [];
+  gameOver = false;
+  nameBox.textContent = "—";
+  setStatus("Prêt");
+  formula.textContent = defaultFormulaText();
+  render();
+});
+
+/* ---------- Mode discret : bascule on/off ---------- */
+function defaultFormulaText(){
+  return disguise
+    ? "Cliquez sur une cellule en noir pour jouer (les cellules rouges sont à l'IA)."
+    : "Sélectionnez une pièce blanche pour commencer.";
+}
+
+function applyDisguise(){
+  document.body.classList.toggle("discret", disguise);
+  document.getElementById("btnDiscret").setAttribute("aria-pressed", String(disguise));
+  document.title = disguise ? "Compta_Fournisseurs_T2.xlsx" : "Échecs.xlsx — Partie contre l'IA";
+  document.getElementById("docName").textContent = disguise ? "Compta_Fournisseurs_T2.xlsx" : "Échecs.xlsx";
+  document.getElementById("docMuted").textContent = disguise
+    ? "— feuille partagée · saisie en cours"
+    : "— Vous jouez les Blancs · sauvegarde automatique";
+  document.getElementById("thWhite").textContent = disguise ? "Débit" : "Blancs";
+  document.getElementById("thBlack").textContent = disguise ? "Crédit" : "Noirs";
+  document.getElementById("histTitle").textContent = disguise ? "Journal des écritures" : "Historique des coups";
+  document.getElementById("capTitle").textContent = disguise ? "Écritures lettrées" : "Pièces capturées";
+  document.getElementById("capWhiteLbl").textContent = disguise ? "Débit" : "Par les Blancs";
+  document.getElementById("capBlackLbl").textContent = disguise ? "Crédit" : "Par les Noirs";
+  document.getElementById("tab1").textContent = disguise ? "Avril" : "Partie 1";
+  document.getElementById("promoTitle").textContent = disguise
+    ? "Reclassement — choisissez un code" : "Promotion — choisissez une pièce";
+  statusEl.textContent = translateStatus(lastStatus.txt);
+  if (!plies.length && live()) formula.textContent = defaultFormulaText();
+  render();
+}
+document.getElementById("btnDiscret").addEventListener("click", () => {
+  disguise = !disguise;
+  applyDisguise();
+});
+
+/* ---------- Démarrage ---------- */
+render();
+</script>
+</body>
+</html>
